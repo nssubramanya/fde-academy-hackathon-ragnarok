@@ -49,4 +49,4 @@
 | F7 Chain of circulars | 3 | 3 of 3 | Yes | right answer, with a source |
 | F8 Ambiguous request | 2 | 2 of 2 | Yes | right answer, with a source |
 
-Median answer time: 6 ms. Made with `tools/score.py`.
+Median answer time: 421 ms. Made with `tools/score.py`.

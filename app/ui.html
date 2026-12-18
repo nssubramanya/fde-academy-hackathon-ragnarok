@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaneSure Claims Desk</title>
+<style>
+  :root { --ink:#14213d; --muted:#5f6b7a; --line:#dde3ec; --bg:#f4f6fa; --brand:#1d4ed8; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--ink); color:#fff; padding:.8rem 1.5rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem; }
+  header h1 { font-size:1.15rem; margin:0; }
+  header small { opacity:.75; display:block; font-size:.8rem; }
+  main { display:grid; grid-template-columns:300px 1fr; gap:1.25rem; max-width:1100px; margin:1.25rem auto; padding:0 1rem; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; }
+  .card h2 { font-size:.95rem; margin:0 0 .6rem; }
+  input, button { font:inherit; border-radius:8px; padding:.55rem .75rem; }
+  input { border:1px solid var(--line); width:100%; margin-bottom:.5rem; }
+  button { border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .tabs { display:flex; gap:.35rem; margin-bottom:.8rem; }
+  .tabs button { flex:1; font-size:.9rem; }
+  .tabs button[aria-selected="true"] { background:var(--ink); color:#fff; }
+  .note { color:var(--muted); font-size:.85rem; }
+  .error { color:var(--bad); font-size:.9rem; min-height:1.2em; }
+  #log { display:flex; flex-direction:column; gap:.9rem; min-height:320px; max-height:62vh; overflow-y:auto; padding:.25rem; }
+  .q { align-self:flex-end; background:var(--brand); color:#fff; border-radius:14px 14px 2px 14px; padding:.6rem .9rem; max-width:85%; }
+  .a { align-self:flex-start; border:1px solid var(--line); border-radius:14px 14px 14px 2px; padding:.8rem 1rem; max-width:95%; white-space:pre-wrap; }
+  .a.refused { border-color:var(--bad); background:#fef3f2; }
+  .a sup button { border:0; background:#e8edfb; color:var(--brand); padding:0 .35rem; margin-left:.15rem; font-size:.75rem; }
+  .a details { margin-top:.35rem; font-size:.9rem; white-space:normal; }
+  .a summary { cursor:pointer; color:var(--brand); }
+  .a blockquote { margin:.4rem 0 .4rem .2rem; padding:.5rem .8rem; border-left:3px solid var(--line); white-space:pre-wrap; color:var(--muted); max-height:12rem; overflow-y:auto; }
+  .cites { margin-top:.6rem; border-top:1px solid var(--line); padding-top:.4rem; white-space:normal; }
+  .listen { margin-top:.5rem; font-size:.85rem; padding:.25rem .6rem; }
+  #composer { display:flex; gap:.5rem; margin-top:.8rem; }
+  #question { margin:0; }
+  #mic[aria-pressed="true"] { background:var(--bad); border-color:var(--bad); color:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>LaneSure Claims Desk</h1><small>Answers from policy documents and claim records, with citations</small></div>
+  <div><span id="who"></span> <button id="logout" hidden>Sign out</button></div>
+</header>
+<main>
+  <aside class="card">
+    <div id="signin">
+      <div class="tabs" role="tablist">
+        <button id="tab-customer" role="tab" aria-selected="true">Check my claim</button>
+        <button id="tab-staff" role="tab" aria-selected="false">Staff sign in</button>
+      </div>
+      <form id="customer">
+        <input name="claim_no" placeholder="Claim number, CL-26-…" aria-label="Claim number" required>
+        <input name="phone_last4" placeholder="Last 4 digits of your mobile" aria-label="Last 4 digits of registered mobile" inputmode="numeric" pattern="\d{4}" maxlength="4" required>
+        <button class="primary">Check claim</button>
+        <p class="note">No account needed. General policy questions can be asked without this.</p>
+      </form>
+      <form id="staff" hidden>
+        <input name="staff_id" placeholder="Staff ID, ST-…" aria-label="Staff ID" autocomplete="username" required>
+        <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+        <button class="primary">Sign in</button>
+        <p class="note">For claims executives and claims managers.</p>
+      </form>
+      <p class="error" id="login-error" role="alert"></p>
+    </div>
+    <div id="signedin" hidden><h2 id="access-title"></h2><p class="note" id="access"></p></div>
+    <h2>Try asking</h2>
+    <div id="examples"></div>
+  </aside>
+  <section class="card">
+    <div id="log" aria-live="polite"></div>
+    <form id="composer">
+      <button type="button" id="mic" aria-pressed="false" title="Ask by voice">🎤</button>
+      <input id="question" placeholder="Type your question, or use the microphone" aria-label="Question" autocomplete="off">
+      <button class="primary" id="send">Ask</button>
+    </form>
+    <p><label class="note"><input type="checkbox" id="autoread" style="width:auto"> Read answers aloud</label>
+       <span class="note" id="status" role="status"></span></p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const ROLES = {
+  guest: ["Guest", "General policy questions only.",
+    ["How soon must an own damage claim be intimated?", "Does Nil Depreciation cover tyres?"]],
+  customer: ["Customer", "Your own policies and claims only.",
+    ["What is the status of my claim?", "How much will LaneSure pay on my claim?"]],
+  claims_executive: ["Claims executive", "All claims and policies. Phone numbers and emails are masked. No fraud flags.",
+    ["How many claims are waiting for a Claims Manager?", "Work out the payable amount on claim CL-26-0004802"]],
+  claims_manager: ["Claims manager", "Full access, including contact details and fraud information.",
+    ["How many claims from Pune have been settled?", "Does the SIU recommend rejecting claim CL-26-0005252?"]]
+};
+let session = JSON.parse(sessionStorage.getItem("session") || "null");
+let conversation, claimNo = sessionStorage.getItem("claim") || "";
+
+function reset() {
+  conversation = "ui-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
+  speechSynthesis.cancel();
+  $("log").replaceChildren();
+  $("question").value = $("status").textContent = $("login-error").textContent = "";
+}
+
+function render() {
+  const role = session ? session.user.role : "guest";
+  const [title, access, examples] = ROLES[role];
+  $("who").textContent = session ? `${session.user.name} · ${title}` : "Guest";
+  $("logout").hidden = $("signedin").hidden = !session;
+  $("signin").hidden = !!session;
+  $("access-title").textContent = title + " access";
+  $("access").textContent = access;
+  $("examples").replaceChildren(...examples.map(text => {
+    const b = el("button", role === "customer" && claimNo ? text.replace("my claim", "my claim " + claimNo) : text);
+    b.style.cssText = "display:block;width:100%;text-align:left;margin-bottom:.4rem;font-size:.85rem";
+    b.onclick = () => { $("question").value = b.textContent; ask(); };
+    return b;
+  }));
+}
+
+function signOut(message) {
+  session = null; claimNo = ""; sessionStorage.clear();
+  reset(); render();
+  if (message) $("login-error").textContent = message;
+}
+
+async function call(path, body) {
+  const headers = {"Content-Type": "application/json"};
+  if (session && path === "/api/ask") headers.Authorization = "Bearer " + session.token;
+  const res = await fetch(path, {method: "POST", headers, body: JSON.stringify(body)});
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(out.detail || "Server error " + res.status), {status: res.status});
+  return out;
+}
+
+for (const kind of ["customer", "staff"]) {
+  $("tab-" + kind).onclick = () => {
+    for (const k of ["customer", "staff"]) {
+      $(k).hidden = k !== kind;
+      $("tab-" + k).setAttribute("aria-selected", k === kind);
+    }
+    $("login-error").textContent = "";
+  };
+  $(kind).onsubmit = async event => {
+    event.preventDefault();
+    const form = Object.fromEntries(new FormData(event.target));
+    try {
+      const out = await call("/api/login/" + kind, form);
+      reset();
+      session = out;
+      claimNo = kind === "customer" ? form.claim_no.trim().toUpperCase() : "";
+      sessionStorage.setItem("session", JSON.stringify(session));
+      sessionStorage.setItem("claim", claimNo);
+      event.target.reset();
+      render();
+      if (claimNo) { $("question").value = "What is the status of my claim " + claimNo + "?"; ask(); }
+    } catch (e) { $("login-error").textContent = e.message; }
+  };
+}
+$("logout").onclick = () => signOut();
+
+// ---------- speaking and listening ----------
+
+function speak(text, button) {
+  const wasThis = button && button.dataset.speaking;
+  speechSynthesis.cancel();
+  document.querySelectorAll(".listen").forEach(b => { b.textContent = "🔊 Listen"; delete b.dataset.speaking; });
+  if (wasThis) return;
+  const u = new SpeechSynthesisUtterance(text.replace(/₹\s?([\d,]+)/g, (_, n) => n.replace(/,/g, "") + " rupees"));
+  u.lang = "en-IN";
+  if (button) {
+    button.textContent = "⏹ Stop"; button.dataset.speaking = "1";
+    u.onend = () => { button.textContent = "🔊 Listen"; delete button.dataset.speaking; };
+  }
+  speechSynthesis.speak(u);
+}
+
+// Speech recognition writes "cl 26 4802" or "g 114": put IDs back into LaneSure's format.
+function tidy(text) {
+  return text
+    .replace(/\bc\.?\s*l\.?[\s-]*26[\s-]*(\d[\d\s-]*\d)/gi, (all, rest) => {
+      const n = rest.replace(/\D/g, "");
+      return n.length <= 7 ? "CL-26-" + n.padStart(7, "0") : all;
+    })
+    .replace(/\bg[\s-]*(\d{3})\b/gi, "G-$1");
+}
+
+// The microphone only fills the question box: the user checks the words, then presses Ask.
+// The recording is transcribed by the server (Whisper); the browser's own recogniser is the fallback.
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recorder = null, browserRec = null, useBrowser = !(navigator.mediaDevices && window.MediaRecorder);
+
+fetch("/api/transcribe").then(r => r.json()).then(o => { if (!o.available && Recognition) useBrowser = true; }).catch(() => {});
+
+function fill(text) {
+  const box = $("question");
+  box.value = (box.value.trim() + " " + tidy(text)).trim();
+  box.focus();
+}
+
+function listening(on) {
+  $("mic").setAttribute("aria-pressed", on);
+  $("mic").textContent = on ? "⏹" : "🎤";
+}
+
+function listenInBrowser() {
+  if (!Recognition) { $("status").textContent = "Voice input is not available here. Please type."; return; }
+  const rec = browserRec = new Recognition();
+  rec.lang = "en-IN";
+  rec.continuous = true;  // do not cut off at the first pause
+  const before = $("question").value.trim();
+  rec.onresult = e => {
+    const heard = Array.from(e.results, r => r[0].transcript).join(" ");
+    $("question").value = (before + " " + tidy(heard)).trim();
+  };
+  rec.onerror = e => { $("status").textContent = "Microphone: " + e.error; };
+  rec.onend = () => {
+    browserRec = null; listening(false);
+    if ($("status").textContent.startsWith("Listening")) $("status").textContent = "Check the text, then press Ask.";
+  };
+  listening(true);
+  $("status").textContent = "Listening… press ⏹ when done.";
+  rec.start();
+}
+
+async function record() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+  } catch (e) { $("status").textContent = "Microphone: " + e.message; return; }
+  const parts = [], rec = recorder = new MediaRecorder(stream);
+  const limit = setTimeout(() => rec.state === "recording" && rec.stop(), 30000);
+  rec.ondataavailable = e => parts.push(e.data);
+  rec.onstop = async () => {
+    clearTimeout(limit);
+    stream.getTracks().forEach(t => t.stop());
+    listening(false);
+    $("mic").disabled = true;
+    $("status").textContent = "Writing down what you said…";
+    const asked = conversation;
+    try {
+      const res = await fetch("/api/transcribe", {method: "POST", headers: {"Content-Type": rec.mimeType}, body: new Blob(parts)});
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 503 && Recognition) {
+        useBrowser = true;
+        $("status").textContent = "Using the browser's speech recognition instead. Press the microphone and say it again.";
+      } else if (!res.ok) {
+        $("status").textContent = out.detail || "Could not transcribe.";
+      } else if (asked === conversation) {
+        fill(out.text);
+        $("status").textContent = "Check the text, then press Ask.";
+      }
+    } catch (e) { $("status").textContent = "Could not transcribe: " + e.message; }
+    recorder = null;
+    $("mic").disabled = false;
+  };
+  rec.start();
+  listening(true);
+  $("status").textContent = "Listening… press ⏹ when done.";
+}
+
+$("mic").onclick = () => {
+  if (recorder && recorder.state === "recording") return recorder.stop();
+  if (browserRec) return browserRec.stop();
+  speechSynthesis.cancel();
+  useBrowser ? listenInBrowser() : record();
+};
+
+// ---------- questions, answers and citations ----------
+
+function show(out) {
+  const box = el("div", out.answer, "a" + (out.refused ? " refused" : ""));
+  const list = el("div", "", "cites");
+  const items = out.citations.map((c, i) => {
+    const d = el("details");
+    const page = c.page ? `, p. ${c.page}` : "";
+    d.append(el("summary", `[${i + 1}] ${c.ref}${page}`));
+    d.append(el("blockquote", c.excerpt || (c.ref.startsWith("database")
+      ? "Read from LaneSure's claim records (read-only)." : "No passage to show for this source.")));
+    return d;
+  });
+  const marks = el("sup");
+  items.forEach((d, i) => {
+    const b = el("button", String(i + 1));
+    b.type = "button"; b.title = out.citations[i].ref;
+    b.onclick = () => { d.open = true; d.scrollIntoView({block: "nearest", behavior: "smooth"}); };
+    marks.append(b);
+  });
+  const listen = el("button", "🔊 Listen", "listen");
+  listen.type = "button";
+  listen.onclick = () => speak(out.answer, listen);
+  if (items.length) { list.append(el("strong", "Citations"), ...items); box.append(marks); }
+  box.append(el("br"), listen);
+  if (items.length) box.append(list);
+  $("log").append(box);
+  box.scrollIntoView({block: "nearest"});
+  if ($("autoread").checked) speak(out.answer, listen);
+}
+
+async function ask() {
+  const question = $("question").value.trim();
+  if (!question || $("send").disabled) return;
+  speechSynthesis.cancel();
+  $("question").value = "";
+  $("log").append(el("div", question, "q"));
+  $("send").disabled = true;
+  $("status").textContent = "Thinking…";
+  const asked = conversation;
+  try {
+    const out = await call("/api/ask", {question, conversation_id: asked});
+    if (asked === conversation) show(out);  // drop answers that arrive after a sign-out
+    $("status").textContent = "";
+  } catch (e) {
+    if (e.status === 401) signOut(e.message);
+    else $("status").textContent = e.message;
+  } finally { $("send").disabled = false; }
+}
+$("composer").onsubmit = e => { e.preventDefault(); ask(); };
+
+reset();
+render();
+</script>
+</body>
+</html>
