@@ -12,3 +12,6 @@ venv/
 *.log
 .DS_Store
 answers.jsonl
+
+# Rebuilt by python app/ingest.py
+index/

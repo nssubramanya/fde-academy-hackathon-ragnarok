@@ -1,5 +1,15 @@
 fastapi
 uvicorn
-pypdf
 rank-bm25
 openai
+
+# ingestion
+pymupdf
+python-docx
+openpyxl
+formulas
+numpy
+rapidocr
+onnxruntime
+opencv-python
+faster-whisper
