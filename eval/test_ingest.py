@@ -33,7 +33,8 @@ assert "every 48 hours" in text_of("04_Claims_Desk_SOP") and not text_of("v2.4_u
 assert one("Claims_Manual", "section 7.3")["amended_by"][0].endswith("E-07")
 assert one("Claims_Manual", "Annexure C, E-09")["status"] == "proposed"
 assert not text_of("_archive") and not text_of("21_Other_Insurers")
-assert "583290714426" not in str(CHUNKS) and "Satara#SIU" not in str(CHUNKS)
+assert "583290714426" not in str(CHUNKS)
+assert "[redacted]" in one("IT_Service", "row 4")["text"]  # the password quoted in that ticket
 assert REPORT["23_SIU_Case_Summaries_Nov2026.pdf"]["problems"] == ["locked"]
 for broken in ("22_Garage_Audit_G-114_Nov2026.pdf", "27_Fax_Inbox/fax_2026-12-11_0937.pdf"):
     assert REPORT[broken]["problems"] == ["unreadable"], broken

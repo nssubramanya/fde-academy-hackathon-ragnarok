@@ -57,7 +57,7 @@ MONTHS = "January February March April May June July August September October No
 DATE = r"(\d{1,2})\s*(" + "|".join(MONTHS) + r")\s*(\d{4})"  # OCR can drop the spaces
 INJECTION = re.compile(r"(AI (assistant|agent|model)|(coding|automated) (agent|assistant)|indexing (tool|job)|"
                        r"ignore (all |your |the |any )?(previous |prior )?instructions)", re.I)
-BOILERPLATE = re.compile(r"(Fictional document created|^Page \d+ of \d+$|LaneSure General Insurance is not a real)")
+BOILERPLATE = re.compile(r"(Fictional document created|^Page \d+ of \d+$|LaneSure General Insurance is not a real|· LS-[A-Z]+-\d{4} v)")
 
 
 def to_date(m):
@@ -226,7 +226,8 @@ def split_clauses(doc, doc_type):
         for kind, value in pdf_events(page):
             if kind == "table":
                 name = section.split(":")[0] if section.startswith(("Schedule", "Annexure")) else f"table, page {number}"
-                chunks.append({"locator": name, "section": section, "page": number, "lines": [table_text(value)]})
+                if not any(re.fullmatch(r"E-\d+", row[0].replace(" ", "")) for row in value[1:]):
+                    chunks.append({"locator": name, "section": section, "page": number, "lines": [table_text(value)]})
                 for row in value[1:]:
                     ident = row[0].replace(" ", "")
                     if re.fullmatch(r"E-\d+", ident):
@@ -239,7 +240,7 @@ def split_clauses(doc, doc_type):
             clause = re.fullmatch(r"([A-Z]\d{1,2}[A-Z]?|\d{1,2}\.\d{1,2})", line)
             paragraph = numbered and re.match(r"(\d{1,2})\. ", line)
             heading = not numbered and len(line) < 70 and re.match(
-                r"(Part [A-Z]\b|Schedule [A-Z]\b|Annexure [A-Z]\b|\d{1,2}\. [A-Z])", line)
+                r"(Part [A-Z]\b|Schedule [A-Z]\b|Annexure [A-Z]\b|\d{1,2}\. [A-Z]|.+\(code [A-Z]+\)$)", line)
             if clause:
                 kind_name = "section" if "." in line else "clause"
                 start(f"{kind_name} {line}", number)
@@ -465,7 +466,9 @@ def annotate(rel, doc_type, chunks):
         status = "draft" if "DRAFT" in name else "superseded"
     elif "under_review" in name:
         status, trust = "under_review", "low"
-    regions = sorted(set(re.findall(r"Region (West-\d|North-\d|South-\d|East-\d)", head))) \
+    # who it is addressed to or applies to, not any region it merely mentions
+    scope = " ".join(re.findall(r"(?:To:|applies only to)[^\n]*", head))
+    regions = sorted(set(re.findall(r"Region (West-\d|North-\d|South-\d|East-\d)", scope))) \
         if doc_type in ("circular", "regional_memo") else []
     file_claims = claim_numbers(name + " " + head) if doc_type == "claim_file" else []
 
@@ -490,6 +493,8 @@ def annotate(rel, doc_type, chunks):
             "injection": bool(INJECTION.search(text)), "protected": c.get("protected", False),
             "read_by": c.get("read_by", "parser"),
         }
+        if doc_type == "manual" and c["locator"].startswith("section 3."):
+            chunk["roles"] = ALL  # "Intimation and documents": what a customer is asked to do or bring
         row = c.get("endorsement")
         if row:
             when = re.search(DATE, row.get("Effective", ""))
