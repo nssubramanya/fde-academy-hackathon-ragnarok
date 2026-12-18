@@ -4,4 +4,10 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "fastapi>=0.168.3",
+    "openai>=3.74.0",
+    "pypdf>=7.4.1",
+    "rank-bm25>=0.2.2",
+    "uvicorn>=0.58.0",
+]

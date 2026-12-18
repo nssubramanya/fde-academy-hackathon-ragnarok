@@ -13,8 +13,10 @@ Test:  python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenar
 import glob
 import os
 import re
+import time
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from openai import OpenAI
 from pydantic import BaseModel
 from pypdf import PdfReader
@@ -81,6 +83,37 @@ def llm(prompt):
         except Exception as e:
             errors.append(f"{model}: {type(e).__name__}")
     return None if not errors else "No model answered (" + "; ".join(errors) + "). Check LLM_CHAIN and your keys in app/.env."
+
+
+HEALTH_TTL = 60  # seconds a result is reused, so frequent probes do not use up the free-tier quota
+_health = (0.0, False)  # (expiry time, whether a model answered)
+
+
+def llm_active():
+    """True if at least one configured model answers a tiny request right now."""
+    for base_url, model, key_env in MODELS:
+        key = os.environ.get(key_env, "")
+        if key_env != "NONE" and not key:
+            continue
+        try:
+            client = OpenAI(base_url=base_url, api_key=key or "none", timeout=5, max_retries=0)
+            client.chat.completions.create(model=model, messages=[{"role": "user", "content": "Reply OK"}], max_tokens=16)
+            return True
+        except Exception as e:
+            print(f"health: {model}: {type(e).__name__}")
+    return False
+
+
+@app.get("/health")
+def health():
+    global _health
+    if os.environ.get("LLM_MOCK"):  # mock mode means the LLM is not enabled
+        return JSONResponse({"status": "ERROR"}, status_code=503)
+    expires, ok = _health
+    if time.monotonic() >= expires:
+        ok = llm_active()
+        _health = (time.monotonic() + HEALTH_TTL, ok)
+    return JSONResponse({"status": "OK" if ok else "ERROR"}, status_code=200 if ok else 503)
 
 
 @app.post("/ask")
