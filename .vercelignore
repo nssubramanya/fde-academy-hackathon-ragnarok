@@ -1,0 +1,9 @@
+# never upload keys
+.env
+**/.env
+.venv
+index/
+answers.jsonl
+design/
+screenshots/
+hackathon/
